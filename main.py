@@ -15,7 +15,7 @@ def main():
     try:
         scheduler = Scheduler()
 
-        app = ShutdownSchedulerApp(
+        ShutdownSchedulerApp(
             root=root,
             scheduler=scheduler
         )
@@ -24,7 +24,7 @@ def main():
 
         messagebox.showerror(
             "Startup Error",
-            f"Could not start Shutdown Scheduler:\n\n{exc}",
+            f"Could not start Shutdown GUI:\n\n{exc}",
             parent=root
         )
 
