@@ -182,7 +182,7 @@ class ShutdownSchedulerApp:
         )
 
         presets = [
-            ("15 min", 900),
+            # ("15 min", 900),
             ("30 min", 1800),
             ("1 hour", 3600),
             ("2 hours", 7200)
