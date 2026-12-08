@@ -13,6 +13,7 @@ def main():
     root = tk.Tk()
 
     try:
+
         scheduler = Scheduler()
 
         ShutdownSchedulerApp(

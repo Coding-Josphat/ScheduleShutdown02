@@ -1,5 +1,5 @@
 
-# ui.py
+# ui/app.py
 
 import math
 import time
@@ -11,6 +11,10 @@ from tkinter import ttk, messagebox
 from models import Action, ScheduleStatus
 from scheduler import Scheduler, SchedulerError
 from storage import StorageError
+
+from .styles import configure_styles
+from .components import create_time_segments
+from .history import show_history
 
 
 MAX_TIMEOUT_SECONDS = 315_360_000
@@ -28,97 +32,29 @@ class ShutdownSchedulerApp:
         self._active_schedule = None
         self._countdown_job = None
 
-        self.root.title("Shutdown GUI")
-        self.root.geometry("570x590")
-        self.root.minsize(520, 550)
-        self.root.configure(bg="#F0F2F5")
+        self.time_widgets = []
+        self.preset_buttons = []
+        self.radio_widgets = []
 
+        self.root.title("Shutdown GUI")
+        self.root.geometry("570x610")
+        self.root.minsize(520, 570)
+        self.root.configure(bg="#F0F2F5")
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
 
-        self._configure_style()
+        self._style = configure_styles(self.root)
+
         self._create_variables()
         self._build_ui()
         self._bind_inputs()
 
-        # Default countdown: one hour.
+        # Default duration and action.
         self._set_duration_fields(3600)
         self._duration_changed()
-
-        # Default action: Shutdown.
         self._update_action_button()
 
-        # Restore any previously saved operation.
+        # Restore previous state.
         self._load_startup_state()
-
-    # =========================================================
-    # STYLING
-    # =========================================================
-
-    def _configure_style(self):
-
-        style = ttk.Style(self.root)
-
-        try:
-            style.theme_use("clam")
-        except tk.TclError:
-            pass
-
-        style.configure(
-            "TFrame",
-            background="#F0F2F5"
-        )
-
-        style.configure(
-            "TLabel",
-            background="#F0F2F5",
-            foreground="#252525",
-            font=("Segoe UI", 9)
-        )
-
-        style.configure(
-            "Header.TLabel",
-            font=("Segoe UI", 20, "bold"),
-            foreground="#202020"
-        )
-
-        style.configure(
-            "Group.TLabelframe",
-            background="#F0F2F5",
-            borderwidth=2,
-            relief="groove"
-        )
-
-        style.configure(
-            "Group.TLabelframe.Label",
-            background="#F0F2F5",
-            foreground="#252525",
-            font=("Segoe UI", 10, "bold")
-        )
-
-        # Larger incrementor arrows and compact input fields.
-        style.configure(
-            "Time.TSpinbox",
-            font=("Segoe UI", 16, "bold"),
-            padding=(3, 5),
-            arrowsize=22
-        )
-
-        style.configure(
-            "Date.TEntry",
-            font=("Segoe UI", 10),
-            padding=4
-        )
-
-        style.configure(
-            "Action.TRadiobutton",
-            font=("Segoe UI", 10)
-        )
-
-        style.configure(
-            "TButton",
-            font=("Segoe UI", 9),
-            padding=(8, 5)
-        )
 
     # =========================================================
     # VARIABLES
@@ -126,34 +62,27 @@ class ShutdownSchedulerApp:
 
     def _create_variables(self):
 
-        # Shutdown is the default action.
         self.action_var = tk.StringVar(
             value=Action.SHUTDOWN.value
         )
 
-        # Duration fields.
+        # Duration.
         self.duration_hours = tk.StringVar(value="01")
         self.duration_minutes = tk.StringVar(value="00")
         self.duration_seconds = tk.StringVar(value="00")
 
-        # Exact target fields.
+        # Exact date and time.
         self.target_date = tk.StringVar()
         self.target_hour = tk.StringVar(value="00")
         self.target_minute = tk.StringVar(value="00")
         self.target_second = tk.StringVar(value="00")
 
-        # Status.
         self.status_var = tk.StringVar(
             value="Ready. Set a countdown or choose an exact time."
         )
 
-        # Widget references.
-        self.time_widgets = []
-        self.preset_buttons = []
-        self.radio_widgets = []
-
     # =========================================================
-    # MAIN UI
+    # BUILD MAIN WINDOW
     # =========================================================
 
     def _build_ui(self):
@@ -198,6 +127,7 @@ class ShutdownSchedulerApp:
         self.history_button = ttk.Button(
             header,
             text="History",
+            style="Neutral.TButton",
             command=self._show_history
         )
 
@@ -225,7 +155,7 @@ class ShutdownSchedulerApp:
             pady=(0, 10)
         )
 
-        duration_row = self._create_time_segments(
+        duration_row, duration_widgets = create_time_segments(
             parent=self.duration_frame,
             variables=[
                 self.duration_hours,
@@ -235,6 +165,8 @@ class ShutdownSchedulerApp:
             maximums=[87600, 59, 59],
             wrap_values=[False, True, True]
         )
+
+        self.time_widgets.extend(duration_widgets)
 
         duration_row.pack(
             anchor="center",
@@ -261,12 +193,13 @@ class ShutdownSchedulerApp:
             button = ttk.Button(
                 preset_frame,
                 text=label,
+                style="Neutral.TButton",
                 command=lambda s=seconds: self._apply_preset(s)
             )
 
             button.pack(
                 side="left",
-                padx=3
+                padx=2
             )
 
             self.preset_buttons.append(button)
@@ -274,15 +207,30 @@ class ShutdownSchedulerApp:
         midnight_button = ttk.Button(
             preset_frame,
             text="Midnight",
+            style="Neutral.TButton",
             command=self._apply_midnight
         )
 
         midnight_button.pack(
             side="left",
-            padx=3
+            padx=2
         )
 
         self.preset_buttons.append(midnight_button)
+
+        half_past_button = ttk.Button(
+            preset_frame,
+            text="12:30 AM",
+            style="Neutral.TButton",
+            command=self._apply_half_past_midnight
+        )
+
+        half_past_button.pack(
+            side="left",
+            padx=2
+        )
+
+        self.preset_buttons.append(half_past_button)
 
         # -----------------------------------------------------
         # SECTION 2: EXACT DATE AND TIME
@@ -302,7 +250,6 @@ class ShutdownSchedulerApp:
             pady=(0, 10)
         )
 
-        # Date field.
         self.date_entry = ttk.Entry(
             self.exact_frame,
             textvariable=self.target_date,
@@ -316,8 +263,7 @@ class ShutdownSchedulerApp:
             pady=(0, 8)
         )
 
-        # Exact clock time.
-        exact_row = self._create_time_segments(
+        exact_row, exact_widgets = create_time_segments(
             parent=self.exact_frame,
             variables=[
                 self.target_hour,
@@ -328,10 +274,12 @@ class ShutdownSchedulerApp:
             wrap_values=[True, True, True]
         )
 
+        self.time_widgets.extend(exact_widgets)
+
         exact_row.pack(anchor="center")
 
         # -----------------------------------------------------
-        # SECTION 3: ACTION SELECTION
+        # SECTION 3: ACTION
         # -----------------------------------------------------
 
         self.action_frame = ttk.LabelFrame(
@@ -385,7 +333,7 @@ class ShutdownSchedulerApp:
         ]
 
         # -----------------------------------------------------
-        # STATUS MESSAGE
+        # STATUS
         # -----------------------------------------------------
 
         self.status_frame = ttk.Frame(self.container)
@@ -412,14 +360,15 @@ class ShutdownSchedulerApp:
         self.reconcile_button = ttk.Button(
             self.status_frame,
             text="I've verified no Windows operation is pending",
+            style="Neutral.TButton",
             command=self._reconcile_unknown
         )
 
-        # Hidden until an uncertain operation is detected.
         self.reconcile_button.pack_forget()
 
         # -----------------------------------------------------
-        # SECTION 4: ACTION BUTTONS
+        # SECTION 4: BOTTOM BUTTONS
+        # All buttons use ttk.Button for consistent appearance.
         # -----------------------------------------------------
 
         self.button_frame = ttk.Frame(self.container)
@@ -431,96 +380,62 @@ class ShutdownSchedulerApp:
             pady=(5, 0)
         )
 
-        # Give the longer buttons more space.
+        # Tkinter grid weights must be integers.
         weights = [100, 100, 115, 175]
 
         for column, weight in enumerate(weights):
+
             self.button_frame.columnconfigure(
                 column,
                 weight=weight,
                 uniform="action"
             )
 
-        # Cancel.
         self.cancel_button = ttk.Button(
             self.button_frame,
             text="Cancel",
+            style="Neutral.TButton",
             command=self._on_close
         )
 
-        # Reset.
         self.reset_button = ttk.Button(
             self.button_frame,
             text="Reset",
+            style="Neutral.TButton",
             command=self._reset
         )
 
-        # Abort.
-        self.abort_button = tk.Button(
+        self.abort_button = ttk.Button(
             self.button_frame,
             text="Abort",
+            style="Abort.TButton",
             command=self._abort,
-            bg="#249B65",
-            fg="#FFFFFF",
-            activebackground="#18794E",
-            activeforeground="#FFFFFF",
-            disabledforeground="#FFFFFF",
-            relief="flat",
-            borderwidth=0,
-            highlightthickness=0,
-            font=("Segoe UI", 10, "bold"),
-            cursor="hand2",
-            state="disabled",
-            padx=8,
-            pady=9
+            state="disabled"
         )
 
-        # Dynamic Shutdown / Restart button.
-        self.schedule_button = tk.Button(
+        self.schedule_button = ttk.Button(
             self.button_frame,
             text="Schedule Shutdown",
-            command=self._schedule,
-            bg="#E25353",
-            fg="#FFFFFF",
-            activebackground="#C83E3E",
-            activeforeground="#FFFFFF",
-            disabledforeground="#FFFFFF",
-            relief="flat",
-            borderwidth=0,
-            highlightthickness=0,
-            font=("Segoe UI", 9, "bold"),
-            cursor="hand2",
-            padx=8,
-            pady=9
+            style="Shutdown.TButton",
+            command=self._schedule
         )
 
-        self.cancel_button.grid(
-            row=0,
-            column=0,
-            sticky="ew",
-            padx=(0, 4)
-        )
+        buttons = [
+            self.cancel_button,
+            self.reset_button,
+            self.abort_button,
+            self.schedule_button
+        ]
 
-        self.reset_button.grid(
-            row=0,
-            column=1,
-            sticky="ew",
-            padx=4
-        )
+        for column, button in enumerate(buttons):
 
-        self.abort_button.grid(
-            row=0,
-            column=2,
-            sticky="ew",
-            padx=4
-        )
-
-        self.schedule_button.grid(
-            row=0,
-            column=3,
-            sticky="ew",
-            padx=(4, 0)
-        )
+            button.grid(
+                row=0,
+                column=column,
+                sticky="ew",
+                padx=3,
+                pady=2
+            )
 
         # Footer.
         ttk.Label(
@@ -533,64 +448,6 @@ class ShutdownSchedulerApp:
             column=0,
             pady=(10, 0)
         )
-
-    # =========================================================
-    # TIME SEGMENT BUILDER
-    # =========================================================
-
-    def _create_time_segments(
-        self,
-        parent,
-        variables,
-        maximums,
-        wrap_values
-    ):
-
-        row = ttk.Frame(parent)
-
-        for index, (variable, maximum, wrap) in enumerate(
-            zip(variables, maximums, wrap_values)
-        ):
-
-            segment = ttk.Frame(row)
-
-            segment.grid(
-                row=0,
-                column=index * 2,
-                padx=5
-            )
-
-            spinbox = ttk.Spinbox(
-                segment,
-                from_=0,
-                to=maximum,
-                increment=1,
-                wrap=wrap,
-                textvariable=variable,
-                width=4,
-                justify="center",
-                style="Time.TSpinbox"
-            )
-
-            spinbox.pack()
-
-            self.time_widgets.append(spinbox)
-
-            # Separator.
-            if index < 2:
-
-                ttk.Label(
-                    row,
-                    text=":",
-                    font=("Segoe UI", 19, "bold"),
-                    foreground="#555555"
-                ).grid(
-                    row=0,
-                    column=index * 2 + 1,
-                    padx=2
-                )
-
-        return row
 
     # =========================================================
     # INPUT BINDING
@@ -622,7 +479,7 @@ class ShutdownSchedulerApp:
             )
 
     # =========================================================
-    # INPUT HELPERS
+    # TIME FIELD HELPERS
     # =========================================================
 
     def _set_duration_fields(self, total_seconds):
@@ -672,7 +529,7 @@ class ShutdownSchedulerApp:
         finally:
             self._is_syncing = False
 
-        self._update_day_date()
+        self._update_date_heading()
 
     def _read_duration(self):
 
@@ -689,31 +546,21 @@ class ShutdownSchedulerApp:
             ) from exc
 
         if not 0 <= hours <= 87600:
-            raise ValueError(
-                "Hours must be between 0 and 87600."
-            )
+            raise ValueError("Hours must be between 0 and 87600.")
 
         if not 0 <= minutes <= 59:
-            raise ValueError(
-                "Minutes must be between 0 and 59."
-            )
+            raise ValueError("Minutes must be between 0 and 59.")
 
         if not 0 <= seconds <= 59:
-            raise ValueError(
-                "Seconds must be between 0 and 59."
-            )
+            raise ValueError("Seconds must be between 0 and 59.")
 
         total = hours * 3600 + minutes * 60 + seconds
 
         if total < 1:
-            raise ValueError(
-                "Countdown duration must be greater than zero."
-            )
+            raise ValueError("Countdown must be greater than zero.")
 
         if total > MAX_TIMEOUT_SECONDS:
-            raise ValueError(
-                "Countdown exceeds Windows' maximum timeout."
-            )
+            raise ValueError("Countdown exceeds Windows' maximum timeout.")
 
         return total
 
@@ -750,10 +597,10 @@ class ShutdownSchedulerApp:
             ) from exc
 
     # =========================================================
-    # TWO-WAY TIME SYNCHRONIZATION
+    # DATE HEADING
     # =========================================================
 
-    def _update_day_date(self):
+    def _update_date_heading(self):
 
         try:
 
@@ -768,7 +615,7 @@ class ShutdownSchedulerApp:
                 f"{selected_date:%Y}"
             )
 
-            # ttk.LabelFrame uses text, NOT textvariable.
+            # LabelFrame uses text, not textvariable.
             self.exact_frame.configure(text=display)
 
         except ValueError:
@@ -776,6 +623,10 @@ class ShutdownSchedulerApp:
             self.exact_frame.configure(
                 text="Target Date & Time (YYYY-MM-DD)"
             )
+
+    # =========================================================
+    # TWO-WAY SYNCHRONIZATION
+    # =========================================================
 
     def _duration_changed(self, *_):
 
@@ -787,7 +638,6 @@ class ShutdownSchedulerApp:
         except ValueError:
             return
 
-        # Synchronize duration to exact local time.
         now = datetime.now().replace(microsecond=0)
 
         target = now + timedelta(seconds=duration)
@@ -799,7 +649,7 @@ class ShutdownSchedulerApp:
         if self._is_syncing or self._locked:
             return
 
-        self._update_day_date()
+        self._update_date_heading()
 
         try:
             target = self._read_exact_datetime()
@@ -813,6 +663,7 @@ class ShutdownSchedulerApp:
             self.status_var.set(
                 "The selected date and time must be in the future."
             )
+
             return
 
         remaining_seconds = math.ceil(remaining)
@@ -822,13 +673,12 @@ class ShutdownSchedulerApp:
             self.status_var.set(
                 "The selected target exceeds Windows' maximum timeout."
             )
+
             return
 
         self._set_duration_fields(remaining_seconds)
 
-        self.status_var.set(
-            "Target date and time updated."
-        )
+        self.status_var.set("Target date and time updated.")
 
     def _get_target_timestamp(self):
 
@@ -838,13 +688,11 @@ class ShutdownSchedulerApp:
         remaining = timestamp - time.time()
 
         if remaining <= 0:
-
             raise ValueError(
                 "The selected target time has already passed."
             )
 
         if remaining > MAX_TIMEOUT_SECONDS:
-
             raise ValueError(
                 "The selected target exceeds Windows' maximum timeout."
             )
@@ -852,7 +700,7 @@ class ShutdownSchedulerApp:
         return timestamp
 
     # =========================================================
-    # QUICK PRESETS
+    # PRESETS
     # =========================================================
 
     def _apply_preset(self, seconds):
@@ -872,25 +720,65 @@ class ShutdownSchedulerApp:
             f"Target set for {description} from now."
         )
 
-    def _apply_midnight(self):
+    def _apply_clock_preset(self, target, description):
 
         if self._locked:
             return
 
+        remaining = target.timestamp() - time.time()
+
+        if remaining <= 0:
+            self.status_var.set(
+                "Could not calculate the next target time."
+            )
+            return
+
+        if remaining > MAX_TIMEOUT_SECONDS:
+            self.status_var.set(
+                "Target exceeds Windows' maximum timeout."
+            )
+            return
+
+        self._set_exact_fields(target)
+        self._set_duration_fields(math.ceil(remaining))
+
+        self.status_var.set(description)
+
+    def _apply_midnight(self):
+
         now = datetime.now()
 
-        midnight = (now + timedelta(days=1)).replace(
+        target = (now + timedelta(days=1)).replace(
             hour=0,
             minute=0,
             second=0,
             microsecond=0
         )
 
-        seconds = math.ceil(
-            (midnight - now).total_seconds()
+        self._apply_clock_preset(
+            target,
+            "Target set for the next midnight (12:00 AM)."
         )
 
-        self._apply_preset(seconds)
+    def _apply_half_past_midnight(self):
+
+        now = datetime.now()
+
+        target = now.replace(
+            hour=0,
+            minute=30,
+            second=0,
+            microsecond=0
+        )
+
+        # Select the next occurrence of 12:30 AM.
+        if target <= now:
+            target += timedelta(days=1)
+
+        self._apply_clock_preset(
+            target,
+            "Target set for the next half-past midnight (12:30 AM)."
+        )
 
     # =========================================================
     # ACTION SELECTION
@@ -904,16 +792,14 @@ class ShutdownSchedulerApp:
 
             self.schedule_button.configure(
                 text="Schedule Shutdown",
-                bg="#E25353",
-                activebackground="#C83E3E"
+                style="Shutdown.TButton"
             )
 
         else:
 
             self.schedule_button.configure(
                 text="Schedule Restart",
-                bg="#E89B38",
-                activebackground="#CF8122"
+                style="Restart.TButton"
             )
 
     # =========================================================
@@ -966,11 +852,10 @@ class ShutdownSchedulerApp:
                 str(exc),
                 parent=self.root
             )
+
             return
 
-        target = datetime.fromtimestamp(
-            target_timestamp
-        )
+        target = datetime.fromtimestamp(target_timestamp)
 
         confirmed = messagebox.askyesno(
             "Confirm Scheduled Operation",
@@ -1085,7 +970,7 @@ class ShutdownSchedulerApp:
         self.reset_button.configure(state=state)
         self.schedule_button.configure(state=state)
 
-        # Cancel and History remain available.
+        # History and Cancel remain available.
 
     def _cancel_countdown_job(self):
 
@@ -1127,7 +1012,7 @@ class ShutdownSchedulerApp:
         self._update_action_button()
 
     # =========================================================
-    # ACTIVE SCHEDULE STATE
+    # ACTIVE SCHEDULE
     # =========================================================
 
     def _show_scheduled(self, schedule):
@@ -1153,18 +1038,16 @@ class ShutdownSchedulerApp:
             schedule.target_timestamp
         )
 
-        # Restore the exact target.
         self._set_exact_fields(target)
 
         self._update_action_button()
 
         self.reconcile_button.pack_forget()
 
-        # Start the actual countdown display.
         self._update_countdown()
 
     # =========================================================
-    # UNKNOWN SCHEDULE STATE
+    # UNKNOWN SCHEDULE
     # =========================================================
 
     def _show_unknown(self, schedule):
@@ -1255,7 +1138,6 @@ class ShutdownSchedulerApp:
 
             except Exception as exc:
 
-                # Do not silently release the scheduling lock.
                 self._locked = True
                 self._set_inputs_enabled(False)
 
@@ -1265,7 +1147,7 @@ class ShutdownSchedulerApp:
 
             return
 
-        # Update the duration Spinboxes themselves.
+        # Update the actual duration inputs.
         self._set_duration_fields(remaining)
 
         self._countdown_job = self.root.after(
@@ -1309,7 +1191,6 @@ class ShutdownSchedulerApp:
 
             if unresolved.status == ScheduleStatus.SCHEDULED:
                 self._show_scheduled(unresolved)
-
             else:
                 self._show_unknown(unresolved)
 
@@ -1335,7 +1216,7 @@ class ShutdownSchedulerApp:
             )
 
     # =========================================================
-    # RECONCILE UNCERTAIN SCHEDULE
+    # RECONCILIATION
     # =========================================================
 
     def _reconcile_unknown(self):
@@ -1373,9 +1254,7 @@ class ShutdownSchedulerApp:
 
         try:
 
-            self.scheduler.reconcile_unknown(
-                schedule.id
-            )
+            self.scheduler.reconcile_unknown(schedule.id)
 
         except Exception as exc:
 
@@ -1394,154 +1273,18 @@ class ShutdownSchedulerApp:
         )
 
     # =========================================================
-    # HISTORY WINDOW
+    # HISTORY
     # =========================================================
 
     def _show_history(self):
 
-        window = tk.Toplevel(self.root)
-
-        window.title("Schedule History")
-        window.geometry("790x420")
-        window.minsize(620, 320)
-        window.transient(self.root)
-
-        container = ttk.Frame(
-            window,
-            padding=15
+        show_history(
+            self.root,
+            self.scheduler
         )
-
-        container.pack(
-            fill="both",
-            expand=True
-        )
-
-        ttk.Label(
-            container,
-            text="Schedule History",
-            font=("Segoe UI", 15, "bold")
-        ).pack(
-            anchor="w",
-            pady=(0, 12)
-        )
-
-        columns = (
-            "action",
-            "target",
-            "created",
-            "status"
-        )
-
-        tree = ttk.Treeview(
-            container,
-            columns=columns,
-            show="headings"
-        )
-
-        tree.heading("action", text="Action")
-        tree.heading("target", text="Target Date & Time")
-        tree.heading("created", text="Scheduled On")
-        tree.heading("status", text="Result")
-
-        tree.column(
-            "action",
-            width=100,
-            anchor="center"
-        )
-
-        tree.column(
-            "target",
-            width=215
-        )
-
-        tree.column(
-            "created",
-            width=190
-        )
-
-        tree.column(
-            "status",
-            width=170
-        )
-
-        scrollbar = ttk.Scrollbar(
-            container,
-            orient="vertical",
-            command=tree.yview
-        )
-
-        tree.configure(
-            yscrollcommand=scrollbar.set
-        )
-
-        tree.pack(
-            side="left",
-            fill="both",
-            expand=True
-        )
-
-        scrollbar.pack(
-            side="right",
-            fill="y"
-        )
-
-        try:
-
-            history = self.scheduler.get_history(100)
-
-            for record in history:
-
-                target = datetime.fromtimestamp(
-                    record.target_timestamp
-                )
-
-                created = datetime.fromtimestamp(
-                    record.created_at
-                )
-
-                tree.insert(
-                    "",
-                    "end",
-                    values=(
-                        record.action.value.title(),
-
-                        target.strftime(
-                            "%A, %d %B %Y %I:%M:%S %p"
-                        ),
-
-                        created.strftime(
-                            "%d %b %Y %I:%M:%S %p"
-                        ),
-
-                        record.status.value.replace(
-                            "_", " "
-                        ).title()
-                    )
-                )
-
-            if not history:
-
-                tree.insert(
-                    "",
-                    "end",
-                    values=(
-                        "",
-                        "No schedule history available.",
-                        "",
-                        ""
-                    )
-                )
-
-        except Exception as exc:
-
-            messagebox.showerror(
-                "History Error",
-                str(exc),
-                parent=window
-            )
 
     # =========================================================
-    # CLOSE APPLICATION
+    # CLOSE
     # =========================================================
 
     def _on_close(self):
