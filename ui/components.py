@@ -42,6 +42,7 @@ def create_time_segments(
             textvariable=variable,
             width=4,
             justify="center",
+            font=("Segoe UI", 22, "bold"),
             style="Time.TSpinbox"
         )
 
@@ -54,7 +55,7 @@ def create_time_segments(
             ttk.Label(
                 row,
                 text=":",
-                font=("Segoe UI", 19, "bold"),
+                font=("Segoe UI", 22, "bold"),
                 foreground="#555555"
             ).grid(
                 row=0,

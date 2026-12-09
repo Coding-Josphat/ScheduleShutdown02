@@ -31,6 +31,7 @@ class ShutdownSchedulerApp:
         self._locked = False
         self._active_schedule = None
         self._countdown_job = None
+        self._time_input_mode = "duration"
 
         self.time_widgets = []
         self.preset_buttons = []
@@ -56,6 +57,9 @@ class ShutdownSchedulerApp:
         # Restore previous state.
         self._load_startup_state()
 
+        if not self._locked and self._countdown_job is None:
+            self._update_countdown()
+
     # =========================================================
     # VARIABLES
     # =========================================================
@@ -80,6 +84,7 @@ class ShutdownSchedulerApp:
         self.status_var = tk.StringVar(
             value="Ready. Set a countdown or choose an exact time."
         )
+        self.current_time_var = tk.StringVar()
 
     # =========================================================
     # BUILD MAIN WINDOW
@@ -124,6 +129,20 @@ class ShutdownSchedulerApp:
             sticky="w"
         )
 
+        self.current_time_label = ttk.Label(
+            header,
+            textvariable=self.current_time_var,
+            font=("Segoe UI", 9, "bold"),
+            foreground="#707782"
+        )
+
+        self.current_time_label.grid(
+            row=0,
+            column=1,
+            sticky="e",
+            padx=(0, 12)
+        )
+
         self.history_button = ttk.Button(
             header,
             text="History",
@@ -133,7 +152,7 @@ class ShutdownSchedulerApp:
 
         self.history_button.grid(
             row=0,
-            column=1,
+            column=2,
             sticky="e"
         )
 
@@ -531,7 +550,7 @@ class ShutdownSchedulerApp:
 
         self._update_date_heading()
 
-    def _read_duration(self):
+    def _read_duration(self, allow_zero=False):
 
         try:
 
@@ -556,13 +575,22 @@ class ShutdownSchedulerApp:
 
         total = hours * 3600 + minutes * 60 + seconds
 
-        if total < 1:
+        if total < 0 or (total == 0 and not allow_zero):
             raise ValueError("Countdown must be greater than zero.")
 
         if total > MAX_TIMEOUT_SECONDS:
             raise ValueError("Countdown exceeds Windows' maximum timeout.")
 
         return total
+
+    def _duration_target_timestamp(self, allow_zero=False):
+        duration = self._read_duration(allow_zero=allow_zero)
+        now = time.time()
+
+        if duration == 0:
+            return math.floor(now)
+
+        return math.ceil(now + duration)
 
     def _read_exact_datetime(self):
 
@@ -633,22 +661,59 @@ class ShutdownSchedulerApp:
         if self._is_syncing or self._locked:
             return
 
+        self._time_input_mode = "duration"
+
         try:
-            duration = self._read_duration()
+            duration = self._read_duration(allow_zero=True)
+            target_timestamp = self._duration_target_timestamp(
+                allow_zero=True
+            )
         except ValueError:
             return
 
-        now = datetime.now().replace(microsecond=0)
+        self._set_exact_fields(
+            datetime.fromtimestamp(target_timestamp)
+        )
+        self.status_var.set(
+            self._format_duration_status(duration)
+        )
 
-        target = now + timedelta(seconds=duration)
+    @staticmethod
+    def _format_duration_status(duration):
 
-        self._set_exact_fields(target)
+        if duration == 0:
+            return "Target time is now."
+
+        parts = []
+
+        for unit, unit_seconds in (
+            ("hour", 3600),
+            ("minute", 60),
+            ("second", 1)
+        ):
+            amount, duration = divmod(duration, unit_seconds)
+
+            if amount:
+                suffix = "" if amount == 1 else "s"
+                parts.append(f"{amount} {unit}{suffix}")
+
+        if len(parts) == 1:
+            readable_duration = parts[0]
+        elif len(parts) == 2:
+            readable_duration = f"{parts[0]} and {parts[1]}"
+        else:
+            readable_duration = (
+                f"{', '.join(parts[:-1])}, and {parts[-1]}"
+            )
+
+        return f"Target set for {readable_duration} from now."
 
     def _exact_time_changed(self, *_):
 
         if self._is_syncing or self._locked:
             return
 
+        self._time_input_mode = "exact"
         self._update_date_heading()
 
         try:
@@ -682,9 +747,15 @@ class ShutdownSchedulerApp:
 
     def _get_target_timestamp(self):
 
-        target = self._read_exact_datetime()
+        if self._time_input_mode == "duration":
+            timestamp = self._duration_target_timestamp()
+            self._set_exact_fields(
+                datetime.fromtimestamp(timestamp)
+            )
+        else:
+            target = self._read_exact_datetime()
+            timestamp = target.timestamp()
 
-        timestamp = target.timestamp()
         remaining = timestamp - time.time()
 
         if remaining <= 0:
@@ -711,20 +782,12 @@ class ShutdownSchedulerApp:
         self._set_duration_fields(seconds)
         self._duration_changed()
 
-        if seconds >= 3600 and seconds % 3600 == 0:
-            description = f"{seconds // 3600} hour(s)"
-        else:
-            description = f"{seconds // 60} minutes"
-
-        self.status_var.set(
-            f"Target set for {description} from now."
-        )
-
     def _apply_clock_preset(self, target, description):
 
         if self._locked:
             return
 
+        self._time_input_mode = "exact"
         remaining = target.timestamp() - time.time()
 
         if remaining <= 0:
@@ -1010,6 +1073,7 @@ class ShutdownSchedulerApp:
         self.reconcile_button.pack_forget()
 
         self._update_action_button()
+        self._update_countdown()
 
     # =========================================================
     # ACTIVE SCHEDULE
@@ -1095,15 +1159,25 @@ class ShutdownSchedulerApp:
             pady=(7, 0)
         )
 
+        self._update_countdown()
+
     # =========================================================
     # LIVE COUNTDOWN
     # =========================================================
 
     def _update_countdown(self):
 
+        self._update_current_time()
         schedule = self._active_schedule
 
         if schedule is None:
+            if not self._locked:
+                self._update_time_preview()
+
+            self._countdown_job = self.root.after(
+                1000,
+                self._update_countdown
+            )
             return
 
         remaining = math.ceil(
@@ -1153,6 +1227,27 @@ class ShutdownSchedulerApp:
         self._countdown_job = self.root.after(
             1000,
             self._update_countdown
+        )
+
+    def _update_current_time(self):
+        self.current_time_var.set(
+            f"Current time: {datetime.now():%H:%M:%S}"
+        )
+
+    def _update_time_preview(self):
+
+        if self._time_input_mode != "duration":
+            return
+
+        try:
+            target_timestamp = self._duration_target_timestamp(
+                allow_zero=True
+            )
+        except ValueError:
+            return
+
+        self._set_exact_fields(
+            datetime.fromtimestamp(target_timestamp)
         )
 
     # =========================================================
