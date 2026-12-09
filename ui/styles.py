@@ -28,6 +28,9 @@ COLORS = {
     "neutral": "#E4E8ED",
     "neutral_hover": "#D7DDE5",
 
+    "add_preset": "#3B82B8",
+    "add_preset_hover": "#2F6F9F",
+
     "group_border": "#AEB7C2",
     "group_title": "#303945",
 }
@@ -248,6 +251,23 @@ def configure_styles(root):
         ],
         foreground=[
             ("disabled", "#777F8B")
+        ]
+    )
+
+    style.configure(
+        "AddPreset.TButton",
+        background=COLORS["add_preset"],
+        foreground="#FFFFFF"
+    )
+
+    style.map(
+        "AddPreset.TButton",
+        background=[
+            ("pressed", COLORS["add_preset_hover"]),
+            ("active", "#4B91C7")
+        ],
+        foreground=[
+            ("!disabled", "#FFFFFF")
         ]
     )
 

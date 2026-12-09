@@ -193,18 +193,19 @@ class ShutdownSchedulerApp:
             pady=(2, 0)
         )
 
-        self.preset_frame.grid_anchor("center")
-        for preset in self.presets:
-            self._create_preset_button(preset)
-
         self.add_preset_button = ttk.Button(
             self.preset_frame,
             text="Add +",
-            style="Neutral.TButton",
+            style="AddPreset.TButton",
             command=self._add_preset
         )
         self.add_preset_button.grid(row=0, column=0, padx=4, pady=2)
         self.preset_buttons.append(self.add_preset_button)
+
+        self.preset_frame.grid_anchor("center")
+        for preset in self.presets:
+            self._create_preset_button(preset)
+
         self.preset_frame.bind(
             "<Configure>",
             self._layout_preset_buttons
