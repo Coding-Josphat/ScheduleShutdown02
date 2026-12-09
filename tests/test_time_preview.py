@@ -117,10 +117,9 @@ class TimePreviewTests(unittest.TestCase):
 
         self.app._update_time_preview.assert_called_once_with()
         self.app.current_time_var.set.assert_called_once()
-        self.assertTrue(
-            self.app.current_time_var.set.call_args.args[0].startswith(
-                "Current time: "
-            )
+        self.assertRegex(
+            self.app.current_time_var.set.call_args.args[0],
+            r"^Current time: \d{2}:\d{2}:\d{2}$"
         )
         self.app.root.after.assert_called_once()
         self.assertEqual(self.app.root.after.call_args.args[0], 1000)

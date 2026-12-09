@@ -120,30 +120,20 @@ class ShutdownSchedulerApp:
             pady=(0, 12)
         )
 
-        header.columnconfigure(0, weight=1)
-
-        ttk.Label(
-            header,
-            text="Schedule Shutdown",
-            style="Header.TLabel"
-        ).grid(
-            row=0,
-            column=0,
-            sticky="w"
-        )
+        header.columnconfigure(1, weight=1)
 
         self.current_time_label = ttk.Label(
             header,
             textvariable=self.current_time_var,
             font=("Segoe UI", 9, "bold"),
-            foreground="#707782"
+            foreground="#707782",
+            anchor="w"
         )
 
         self.current_time_label.grid(
             row=0,
-            column=1,
-            sticky="e",
-            padx=(0, 12)
+            column=0,
+            sticky="w"
         )
 
         self.history_button = ttk.Button(
