@@ -28,3 +28,12 @@ class Schedule:
     status: ScheduleStatus
     resolved_at: float | None = None
     error: str | None = None
+
+
+@dataclass(frozen=True)
+class Preset:
+    id: int
+    name: str
+    kind: str
+    value_seconds: int
+    position: int

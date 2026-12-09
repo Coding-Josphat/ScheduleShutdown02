@@ -1,4 +1,4 @@
-# Shutdown Scheduler
+# Schedule Shutdown
 
 A lightweight Windows desktop utility for scheduling a computer shutdown or restart.
 
@@ -10,13 +10,14 @@ The application is built with Python's standard-library `tkinter` GUI toolkit an
 - Set an operation using a countdown or an exact local date and time.
 - Synchronise the duration and target date/time inputs.
 - Built-in quick presets: **30 min**, **1 hour**, **2 hours**, **Midnight**, and **12:30 AM**.
+- Add custom countdown or clock-time presets; right-click any preset to edit or delete it. Presets are saved locally and wrap onto additional rows as needed.
 - Display the remaining time for an active schedule.
 - Abort a pending operation from the application.
 - View recent schedule history.
 - Restore the application's recorded schedule state when it is reopened.
-- Store history locally in SQLite, outside the source folder.
+- Store history and presets locally in SQLite, outside the source folder.
 
-> **Important:** Windows timed shutdown/restart commands can force-close running applications. Save your work before scheduling an operation. Closing Shutdown Scheduler does not cancel a command already submitted to Windows.
+> **Important:** Windows timed shutdown/restart commands can force-close running applications. Save your work before scheduling an operation. Closing Schedule Shutdown does not cancel a command already submitted to Windows.
 
 ## Requirements
 
@@ -113,43 +114,12 @@ The Windows icon is supplied at:
 assets\app.ico
 ```
 
-The icon must be used in two places:
+The icon is used in two places:
 
 1. PyInstaller embeds it as the executable's file icon.
 2. `main.py` loads it into the Tkinter window and taskbar icon.
 
-Add the following imports and helper to the top of `main.py`:
-
-```python
-import sys
-from pathlib import Path
-
-
-def resource_path(relative_path: str) -> Path:
-    """Resolve a resource in development and in a PyInstaller build."""
-    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
-        base_path = Path(sys._MEIPASS)
-    else:
-        base_path = Path(__file__).resolve().parent
-
-    return base_path / relative_path
-```
-
-Immediately after creating the Tk root in `main()`:
-
-```python
-root = tk.Tk()
-
-icon_path = resource_path("assets/app.ico")
-if icon_path.is_file():
-    try:
-        root.iconbitmap(default=str(icon_path))
-    except tk.TclError:
-        # The application can still run if Windows rejects the window icon.
-        pass
-```
-
-Keep your existing scheduler and `ShutdownSchedulerApp` initialization after this code. The icon is added to the PyInstaller bundle by `ShutdownScheduler.spec` below.
+`main.py` resolves `assets\app.ico` from the source folder or PyInstaller bundle and applies it to the Tk window. The icon is added to the PyInstaller bundle by `ShutdownScheduler.spec` below.
 
 ## Build a Windows application folder (PyInstaller onedir)
 

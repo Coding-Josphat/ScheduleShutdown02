@@ -10,7 +10,10 @@ from pathlib import Path
 from contextlib import contextmanager
 from typing import Iterator
 
-from models import Action, Schedule, ScheduleStatus
+from models import Action, Preset, Schedule, ScheduleStatus
+
+
+MAX_PRESET_SECONDS = 315_360_000
 
 
 class StorageError(Exception):
@@ -125,6 +128,22 @@ class Storage:
                     'submission_unknown'
                 );
 
+                CREATE TABLE IF NOT EXISTS presets (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL
+                        CHECK(length(trim(name)) BETWEEN 1 AND 40),
+                    kind TEXT NOT NULL
+                        CHECK(kind IN ('duration', 'clock')),
+                    value_seconds INTEGER NOT NULL
+                        CHECK(value_seconds >= 0),
+                    position INTEGER NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS app_settings (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
+                );
+
             """)
 
         except sqlite3.Error as exc:
@@ -134,6 +153,45 @@ class Storage:
 
         finally:
             connection.close()
+
+        self._seed_default_presets()
+
+    def _seed_default_presets(self) -> None:
+
+        defaults = (
+            ("30 min", "duration", 1800, 0),
+            ("1 hour", "duration", 3600, 1),
+            ("2 hours", "duration", 7200, 2),
+            ("Midnight", "clock", 0, 3),
+            ("12:30 AM", "clock", 1800, 4)
+        )
+
+        try:
+            with self._transaction() as connection:
+                seeded = connection.execute("""
+                    SELECT value FROM app_settings
+                    WHERE key = 'default_presets_seeded'
+                """).fetchone()
+
+                if seeded is not None:
+                    return
+
+                connection.executemany("""
+                    INSERT INTO presets (
+                        name, kind, value_seconds, position
+                    )
+                    VALUES (?, ?, ?, ?)
+                """, defaults)
+
+                connection.execute("""
+                    INSERT INTO app_settings (key, value)
+                    VALUES ('default_presets_seeded', '1')
+                """)
+
+        except sqlite3.Error as exc:
+            raise StorageError(
+                f"Default preset initialization failed: {exc}"
+            ) from exc
 
     @staticmethod
     def _to_schedule(row: sqlite3.Row) -> Schedule:
@@ -147,6 +205,134 @@ class Storage:
             resolved_at=row["resolved_at"],
             error=row["error"]
         )
+
+    @staticmethod
+    def _to_preset(row: sqlite3.Row) -> Preset:
+        return Preset(
+            id=row["id"],
+            name=row["name"],
+            kind=row["kind"],
+            value_seconds=row["value_seconds"],
+            position=row["position"]
+        )
+
+    @staticmethod
+    def _validate_preset(name, kind, value_seconds):
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("Preset name cannot be empty.")
+
+        name = name.strip()
+        if len(name) > 40:
+            raise ValueError("Preset names must be 40 characters or fewer.")
+
+        if kind not in ("duration", "clock"):
+            raise ValueError("Preset type must be duration or clock.")
+
+        if not isinstance(value_seconds, int):
+            raise ValueError("Preset time must be a whole number of seconds.")
+
+        maximum = MAX_PRESET_SECONDS if kind == "duration" else 86_399
+        minimum = 1 if kind == "duration" else 0
+        if not minimum <= value_seconds <= maximum:
+            raise ValueError("Preset time is outside the permitted range.")
+
+        return name
+
+    def get_presets(self) -> list[Preset]:
+        connection = self._connect()
+
+        try:
+            rows = connection.execute("""
+                SELECT * FROM presets
+                ORDER BY position, id
+            """).fetchall()
+            return [self._to_preset(row) for row in rows]
+
+        except sqlite3.Error as exc:
+            raise StorageError(
+                f"Could not load presets: {exc}"
+            ) from exc
+
+        finally:
+            connection.close()
+
+    def create_preset(
+        self,
+        name: str,
+        kind: str,
+        value_seconds: int
+    ) -> Preset:
+        name = self._validate_preset(name, kind, value_seconds)
+
+        try:
+            with self._transaction() as connection:
+                position = connection.execute("""
+                    SELECT COALESCE(MAX(position), -1) + 1
+                    FROM presets
+                """).fetchone()[0]
+
+                cursor = connection.execute("""
+                    INSERT INTO presets (
+                        name, kind, value_seconds, position
+                    )
+                    VALUES (?, ?, ?, ?)
+                """, (name, kind, value_seconds, position))
+
+                row = connection.execute("""
+                    SELECT * FROM presets WHERE id = ?
+                """, (cursor.lastrowid,)).fetchone()
+                return self._to_preset(row)
+
+        except sqlite3.Error as exc:
+            raise StorageError(
+                f"Could not create preset: {exc}"
+            ) from exc
+
+    def update_preset(
+        self,
+        preset_id: int,
+        name: str,
+        kind: str,
+        value_seconds: int
+    ) -> Preset:
+        name = self._validate_preset(name, kind, value_seconds)
+
+        try:
+            with self._transaction() as connection:
+                cursor = connection.execute("""
+                    UPDATE presets
+                    SET name = ?, kind = ?, value_seconds = ?
+                    WHERE id = ?
+                """, (name, kind, value_seconds, preset_id))
+
+                if cursor.rowcount != 1:
+                    raise StorageError("Preset not found.")
+
+                row = connection.execute("""
+                    SELECT * FROM presets WHERE id = ?
+                """, (preset_id,)).fetchone()
+                return self._to_preset(row)
+
+        except sqlite3.Error as exc:
+            raise StorageError(
+                f"Could not update preset: {exc}"
+            ) from exc
+
+    def delete_preset(self, preset_id: int) -> None:
+
+        try:
+            with self._transaction() as connection:
+                cursor = connection.execute("""
+                    DELETE FROM presets WHERE id = ?
+                """, (preset_id,))
+
+                if cursor.rowcount != 1:
+                    raise StorageError("Preset not found.")
+
+        except sqlite3.Error as exc:
+            raise StorageError(
+                f"Could not delete preset: {exc}"
+            ) from exc
 
     def create_schedule(
         self,

@@ -171,6 +171,55 @@ class StorageTests(unittest.TestCase):
             ScheduleStatus.FAILED
         )
 
+    def test_default_presets_and_preset_crud_persist(self):
+        presets = self.storage.get_presets()
+        self.assertEqual(
+            [preset.name for preset in presets],
+            ["30 min", "1 hour", "2 hours", "Midnight", "12:30 AM"]
+        )
+
+        preset = self.storage.create_preset(
+            "Evening",
+            "duration",
+            5400
+        )
+        updated = self.storage.update_preset(
+            preset.id,
+            "Late evening",
+            "clock",
+            81000
+        )
+
+        self.assertEqual(updated.name, "Late evening")
+        self.assertEqual(updated.kind, "clock")
+        self.assertEqual(updated.value_seconds, 81000)
+
+        self.storage.delete_preset(preset.id)
+        reopened_storage = Storage(self.storage.db_path)
+        self.assertNotIn(
+            preset.id,
+            [item.id for item in reopened_storage.get_presets()]
+        )
+        self.assertEqual(
+            [item.name for item in reopened_storage.get_presets()],
+            ["30 min", "1 hour", "2 hours", "Midnight", "12:30 AM"]
+        )
+
+    def test_deleted_defaults_are_not_reseeded(self):
+        for preset in self.storage.get_presets():
+            self.storage.delete_preset(preset.id)
+
+        reopened_storage = Storage(self.storage.db_path)
+
+        self.assertEqual(reopened_storage.get_presets(), [])
+
+    def test_preset_values_are_validated(self):
+        with self.assertRaises(ValueError):
+            self.storage.create_preset("Empty", "duration", 0)
+
+        with self.assertRaises(ValueError):
+            self.storage.create_preset("Invalid clock", "clock", 86400)
+
     def test_reconcile_unknown_schedule(self):
 
         schedule = self.create_schedule()

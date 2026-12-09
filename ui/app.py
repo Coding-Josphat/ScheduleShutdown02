@@ -8,13 +8,14 @@ import tkinter as tk
 from datetime import date, datetime, time as dt_time, timedelta
 from tkinter import ttk, messagebox
 
-from models import Action, ScheduleStatus
+from models import Action, Preset, ScheduleStatus
 from scheduler import Scheduler, SchedulerError
 from storage import StorageError
 
 from .styles import configure_styles
 from .components import create_time_segments
 from .history import show_history
+from .preset_dialog import PresetDialog
 
 
 MAX_TIMEOUT_SECONDS = 315_360_000
@@ -37,13 +38,15 @@ class ShutdownSchedulerApp:
         self.preset_buttons = []
         self.radio_widgets = []
 
-        self.root.title("Shutdown GUI")
+        self.root.title("Schedule Shutdown")
         self.root.geometry("570x610")
         self.root.minsize(520, 570)
         self.root.configure(bg="#F0F2F5")
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
 
         self._style = configure_styles(self.root)
+        self.presets = self.scheduler.storage.get_presets()
+        self.preset_widgets = {}
 
         self._create_variables()
         self._build_ui()
@@ -121,7 +124,7 @@ class ShutdownSchedulerApp:
 
         ttk.Label(
             header,
-            text="Shutdown GUI",
+            text="Schedule Shutdown",
             style="Header.TLabel"
         ).grid(
             row=0,
@@ -193,63 +196,29 @@ class ShutdownSchedulerApp:
         )
 
         # Quick presets.
-        preset_frame = ttk.Frame(self.duration_frame)
+        self.preset_frame = ttk.Frame(self.duration_frame)
 
-        preset_frame.pack(
-            anchor="center",
+        self.preset_frame.pack(
+            fill="x",
             pady=(2, 0)
         )
 
-        presets = [
-            # ("15 min", 900),
-            ("30 min", 1800),
-            ("1 hour", 3600),
-            ("2 hours", 7200)
-        ]
+        self.preset_frame.grid_anchor("center")
+        for preset in self.presets:
+            self._create_preset_button(preset)
 
-        for label, seconds in presets:
-
-            button = ttk.Button(
-                preset_frame,
-                text=label,
-                style="Neutral.TButton",
-                command=lambda s=seconds: self._apply_preset(s)
-            )
-
-            button.pack(
-                side="left",
-                padx=2
-            )
-
-            self.preset_buttons.append(button)
-
-        midnight_button = ttk.Button(
-            preset_frame,
-            text="Midnight",
+        self.add_preset_button = ttk.Button(
+            self.preset_frame,
+            text="Add +",
             style="Neutral.TButton",
-            command=self._apply_midnight
+            command=self._add_preset
         )
-
-        midnight_button.pack(
-            side="left",
-            padx=2
+        self.add_preset_button.grid(row=0, column=0, padx=4, pady=2)
+        self.preset_buttons.append(self.add_preset_button)
+        self.preset_frame.bind(
+            "<Configure>",
+            self._layout_preset_buttons
         )
-
-        self.preset_buttons.append(midnight_button)
-
-        half_past_button = ttk.Button(
-            preset_frame,
-            text="12:30 AM",
-            style="Neutral.TButton",
-            command=self._apply_half_past_midnight
-        )
-
-        half_past_button.pack(
-            side="left",
-            padx=2
-        )
-
-        self.preset_buttons.append(half_past_button)
 
         # -----------------------------------------------------
         # SECTION 2: EXACT DATE AND TIME
@@ -774,6 +743,185 @@ class ShutdownSchedulerApp:
     # PRESETS
     # =========================================================
 
+    def _create_preset_button(self, preset: Preset):
+        button = ttk.Button(
+            self.preset_frame,
+            text=preset.name,
+            style="Neutral.TButton",
+            command=lambda selected=preset: self._activate_preset(selected)
+        )
+        button.bind(
+            "<Button-3>",
+            lambda event, preset_id=preset.id: self._show_preset_menu(
+                event,
+                preset_id
+            )
+        )
+
+        self.preset_widgets[preset.id] = button
+        self.preset_buttons.append(button)
+
+    def _layout_preset_buttons(self, event=None):
+        width = event.width if event is not None else self.preset_frame.winfo_width()
+        if width <= 1 or not self.preset_buttons:
+            return
+
+        button_width = max(
+            button.winfo_reqwidth() + 8
+            for button in self.preset_buttons
+        )
+        columns = max(1, width // button_width)
+        self.preset_frame.grid_anchor("center")
+
+        for index, button in enumerate(self.preset_buttons):
+            button.grid(
+                row=index // columns,
+                column=index % columns,
+                padx=4,
+                pady=2,
+                sticky="w"
+            )
+
+    def _show_preset_menu(self, event, preset_id):
+        if self._locked:
+            return "break"
+
+        menu = tk.Menu(self.root, tearoff=False)
+        menu.add_command(
+            label="Edit",
+            command=lambda: self._edit_preset(preset_id)
+        )
+        menu.add_command(
+            label="Delete",
+            command=lambda: self._delete_preset(preset_id)
+        )
+
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            menu.grab_release()
+
+        return "break"
+
+    def _add_preset(self):
+        if self._locked:
+            return
+
+        dialog = PresetDialog(self.root)
+        if dialog.result is None:
+            return
+
+        try:
+            preset = self.scheduler.storage.create_preset(*dialog.result)
+        except (StorageError, ValueError) as exc:
+            messagebox.showerror(
+                "Could Not Save Preset",
+                str(exc),
+                parent=self.root
+            )
+            return
+
+        self.presets.append(preset)
+        self._create_preset_button(preset)
+        self.preset_frame.update_idletasks()
+        self._layout_preset_buttons()
+
+    def _edit_preset(self, preset_id):
+        if self._locked:
+            return
+
+        index = next(
+            (i for i, preset in enumerate(self.presets) if preset.id == preset_id),
+            None
+        )
+        if index is None:
+            return
+
+        dialog = PresetDialog(self.root, self.presets[index])
+        if dialog.result is None:
+            return
+
+        try:
+            preset = self.scheduler.storage.update_preset(
+                preset_id,
+                *dialog.result
+            )
+        except (StorageError, ValueError) as exc:
+            messagebox.showerror(
+                "Could Not Update Preset",
+                str(exc),
+                parent=self.root
+            )
+            return
+
+        self.presets[index] = preset
+        button = self.preset_widgets[preset_id]
+        button.configure(
+            text=preset.name,
+            command=lambda selected=preset: self._activate_preset(selected)
+        )
+        self.preset_frame.update_idletasks()
+        self._layout_preset_buttons()
+
+    def _delete_preset(self, preset_id):
+        if self._locked:
+            return
+
+        preset = next(
+            (item for item in self.presets if item.id == preset_id),
+            None
+        )
+        if preset is None:
+            return
+
+        if not messagebox.askyesno(
+            "Delete Preset",
+            f"Delete the preset '{preset.name}'?",
+            parent=self.root
+        ):
+            return
+
+        try:
+            self.scheduler.storage.delete_preset(preset_id)
+        except StorageError as exc:
+            messagebox.showerror(
+                "Could Not Delete Preset",
+                str(exc),
+                parent=self.root
+            )
+            return
+
+        self.presets.remove(preset)
+        button = self.preset_widgets.pop(preset_id)
+        self.preset_buttons.remove(button)
+        button.destroy()
+        self._layout_preset_buttons()
+
+    def _activate_preset(self, preset: Preset):
+        if self._locked:
+            return
+
+        if preset.kind == "duration":
+            self._apply_preset(preset.value_seconds)
+            return
+
+        hour, remainder = divmod(preset.value_seconds, 3600)
+        minute, second = divmod(remainder, 60)
+        now = datetime.now()
+        target = now.replace(
+            hour=hour,
+            minute=minute,
+            second=second,
+            microsecond=0
+        )
+        if target <= now:
+            target += timedelta(days=1)
+
+        self._apply_clock_preset(
+            target,
+            f"Target set for the next {preset.name}."
+        )
+
     def _apply_preset(self, seconds):
 
         if self._locked:
@@ -806,42 +954,6 @@ class ShutdownSchedulerApp:
         self._set_duration_fields(math.ceil(remaining))
 
         self.status_var.set(description)
-
-    def _apply_midnight(self):
-
-        now = datetime.now()
-
-        target = (now + timedelta(days=1)).replace(
-            hour=0,
-            minute=0,
-            second=0,
-            microsecond=0
-        )
-
-        self._apply_clock_preset(
-            target,
-            "Target set for the next midnight (12:00 AM)."
-        )
-
-    def _apply_half_past_midnight(self):
-
-        now = datetime.now()
-
-        target = now.replace(
-            hour=0,
-            minute=30,
-            second=0,
-            microsecond=0
-        )
-
-        # Select the next occurrence of 12:30 AM.
-        if target <= now:
-            target += timedelta(days=1)
-
-        self._apply_clock_preset(
-            target,
-            "Target set for the next half-past midnight (12:30 AM)."
-        )
 
     # =========================================================
     # ACTION SELECTION
@@ -1236,19 +1348,29 @@ class ShutdownSchedulerApp:
 
     def _update_time_preview(self):
 
-        if self._time_input_mode != "duration":
+        if self._time_input_mode == "duration":
+            try:
+                target_timestamp = self._duration_target_timestamp(
+                    allow_zero=True
+                )
+            except ValueError:
+                return
+
+            self._set_exact_fields(
+                datetime.fromtimestamp(target_timestamp)
+            )
             return
 
         try:
-            target_timestamp = self._duration_target_timestamp(
-                allow_zero=True
-            )
+            target = self._read_exact_datetime()
         except ValueError:
             return
 
-        self._set_exact_fields(
-            datetime.fromtimestamp(target_timestamp)
-        )
+        remaining = math.ceil(target.timestamp() - time.time())
+        if remaining > MAX_TIMEOUT_SECONDS:
+            return
+
+        self._set_duration_fields(max(0, remaining))
 
     # =========================================================
     # STARTUP RECOVERY
@@ -1387,7 +1509,7 @@ class ShutdownSchedulerApp:
         if self._active_schedule is not None:
 
             confirmed = messagebox.askyesno(
-                "Close Shutdown GUI",
+                "Close Schedule Shutdown",
                 (
                     "A Windows operation is currently scheduled.\n\n"
                     "Closing this application will NOT cancel it. "

@@ -48,11 +48,30 @@ class TimePreviewTests(unittest.TestCase):
             ]
         )
 
-    def test_exact_target_does_not_start_countdown_before_scheduling(self):
+    def test_exact_target_remaining_time_ticks_before_scheduling(self):
         self.app._time_input_mode = "exact"
-        self.app._update_time_preview()
+        target = datetime(2030, 1, 1)
+        target_timestamp = target.timestamp()
+        self.app._read_exact_datetime = Mock(return_value=target)
 
-        self.app._set_duration_fields.assert_not_called()
+        with patch(
+            "ui.app.time.time",
+            side_effect=[
+                target_timestamp - 59.9,
+                target_timestamp - 58.9
+            ]
+        ):
+            self.app._update_time_preview()
+            self.app._update_time_preview()
+
+        self.assertEqual(
+            [
+                call.args[0]
+                for call in self.app._set_duration_fields.call_args_list
+            ],
+            [60, 59]
+        )
+        self.app._set_exact_fields.assert_not_called()
 
     @patch("ui.app.time.time", side_effect=[1000.25, 1000.25])
     def test_schedule_timestamp_uses_current_duration(self, _):
