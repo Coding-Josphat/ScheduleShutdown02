@@ -1,6 +1,6 @@
 @echo off
 setlocal
-cd /d "%~dp0"
+cd /d "%~dp0.."
 
 echo [1/2] Syncing project environment and build tools...
 uv sync --dev
