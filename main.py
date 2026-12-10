@@ -20,6 +20,22 @@ def resource_path(relative_path: str) -> Path:
     return base_path / relative_path
 
 
+def center_window(root: tk.Tk, vertical_offset: int = 24) -> None:
+    """Center the window, with a small upward offset from screen center."""
+
+    root.update_idletasks()
+
+    width = root.winfo_width()
+    height = root.winfo_height()
+    screen_width = root.winfo_screenwidth()
+    screen_height = root.winfo_screenheight()
+
+    x = max(0, (screen_width - width) // 2)
+    y = max(0, (screen_height - height) // 2 - vertical_offset)
+
+    root.geometry(f"{width}x{height}+{x}+{y}")
+
+
 def main():
 
     root = tk.Tk()
@@ -41,6 +57,7 @@ def main():
             root=root,
             scheduler=scheduler
         )
+        center_window(root)
 
     except Exception as exc:
 
