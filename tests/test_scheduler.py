@@ -119,11 +119,13 @@ class SchedulerTests(unittest.TestCase):
 
         unresolved = self.storage.get_unresolved_schedule()
 
+        assert unresolved is not None
         self.assertEqual(
             unresolved.status,
             ScheduleStatus.SUBMISSION_UNKNOWN
         )
 
+        assert unresolved.error is not None
         self.assertIn(
             "Simulated timeout",
             unresolved.error
@@ -159,6 +161,34 @@ class SchedulerTests(unittest.TestCase):
 
         self.assertEqual(self.commands, [])
 
+    def test_abort_failure_releases_local_schedule(self):
+
+        self.scheduler.schedule(
+            time.time() + 300,
+            Action.SHUTDOWN
+        )
+
+        def failing_runner(command):
+            raise EngineError("No shutdown was in progress.")
+
+        self.scheduler.engine = ShutdownEngine(
+            command_runner=failing_runner
+        )
+
+        with self.assertRaisesRegex(
+            SchedulerError,
+            "saved schedule was cleared"
+        ):
+            self.scheduler.abort()
+
+        self.assertIsNone(self.storage.get_active_schedule())
+        history = self.storage.get_history()
+        self.assertEqual(history[0].status, ScheduleStatus.FAILED)
+        self.assertEqual(
+            history[0].error,
+            "No shutdown was in progress."
+        )
+
     def test_startup_recovery(self):
 
         schedule = self.storage.create_schedule(
@@ -181,6 +211,51 @@ class SchedulerTests(unittest.TestCase):
         self.assertEqual(
             result["unresolved_schedule"].status,
             ScheduleStatus.SUBMISSION_UNKNOWN
+        )
+
+    def test_recovery_resolves_schedule_after_system_reboot(self):
+
+        schedule = self.scheduler.schedule(
+            time.time() + 300,
+            Action.SHUTDOWN
+        )
+        boot_timestamp = schedule.created_at + 30
+
+        result = self.scheduler.recover(
+            now=boot_timestamp + 1,
+            boot_timestamp=boot_timestamp
+        )
+
+        self.assertEqual(
+            result["rebooted_schedules"][0].id,
+            schedule.id
+        )
+        self.assertEqual(
+            result["rebooted_schedules"][0].status,
+            ScheduleStatus.FAILED
+        )
+        self.assertIn(
+            "could not be verified",
+            result["rebooted_schedules"][0].error
+        )
+        self.assertIsNone(self.storage.get_active_schedule())
+        self.assertIsNone(result["unresolved_schedule"])
+
+    def test_recovery_keeps_schedule_from_current_boot(self):
+
+        schedule = self.scheduler.schedule(
+            time.time() + 300,
+            Action.SHUTDOWN
+        )
+
+        result = self.scheduler.recover(
+            boot_timestamp=schedule.created_at - 1
+        )
+
+        self.assertEqual(result["rebooted_schedules"], [])
+        self.assertEqual(
+            result["unresolved_schedule"].id,
+            schedule.id
         )
 
 

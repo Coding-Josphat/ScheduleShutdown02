@@ -3,6 +3,7 @@
 
 from dataclasses import dataclass
 from enum import Enum
+import ctypes
 import math
 import os
 import subprocess
@@ -12,6 +13,26 @@ from models import Action
 
 
 MAX_TIMEOUT_SECONDS = 315_360_000  # Windows maximum: 10 years
+
+
+def get_system_boot_timestamp() -> float:
+    """Estimate the current Windows boot time as a Unix timestamp."""
+
+    if os.name != "nt":
+        raise EngineError("System boot detection currently supports Windows only.")
+
+    try:
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        get_tick_count64 = kernel32.GetTickCount64
+        get_tick_count64.argtypes = []
+        get_tick_count64.restype = ctypes.c_ulonglong
+        uptime_seconds = get_tick_count64() / 1000
+    except (AttributeError, OSError) as exc:
+        raise EngineError(
+            f"Could not determine Windows system uptime: {exc}"
+        ) from exc
+
+    return time.time() - uptime_seconds
 
 
 class EngineError(Exception):

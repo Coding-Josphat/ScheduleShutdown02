@@ -1105,7 +1105,16 @@ class ShutdownSchedulerApp:
                 parent=self.root
             )
 
-            self._load_startup_state()
+            try:
+                active_schedule = self.scheduler.get_active_schedule()
+            except Exception:
+                self._load_startup_state()
+            else:
+                if active_schedule is None:
+                    self._show_ready()
+                else:
+                    self._load_startup_state()
+
             return
 
         self._show_ready()
@@ -1133,10 +1142,10 @@ class ShutdownSchedulerApp:
         for widget in self.radio_widgets:
             widget.configure(state=state)
 
+        # History and Cancel remain available.
+
         self.reset_button.configure(state=state)
         self.schedule_button.configure(state=state)
-
-        # History and Cancel remain available.
 
     def _cancel_countdown_job(self):
 
@@ -1334,7 +1343,7 @@ class ShutdownSchedulerApp:
 
     def _update_current_time(self):
         self.current_time_var.set(
-            f"Current time: {datetime.now():%H:%M:%S}"
+            f"{datetime.now():%a, %d %b %Y %H:%M:%S}"
         )
 
     def _update_time_preview(self):
@@ -1409,8 +1418,19 @@ class ShutdownSchedulerApp:
         expired_count = len(
             result["expired_schedules"]
         )
+        rebooted_count = len(
+            result["rebooted_schedules"]
+        )
 
-        if expired_count:
+        if rebooted_count:
+
+            self.status_var.set(
+                f"{rebooted_count} previous schedule(s) were cleared "
+                "after Windows restarted. Whether the scheduled "
+                "operation completed could not be verified."
+            )
+
+        elif expired_count:
 
             self.status_var.set(
                 f"{expired_count} previous schedule(s) elapsed. "

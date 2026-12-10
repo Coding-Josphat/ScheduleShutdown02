@@ -8,7 +8,7 @@ import time
 
 from pathlib import Path
 from contextlib import contextmanager
-from typing import Iterator
+from typing import Generator
 
 from models import Action, Preset, Schedule, ScheduleStatus
 
@@ -62,7 +62,7 @@ class Storage:
         return connection
 
     @contextmanager
-    def _transaction(self) -> Iterator[sqlite3.Connection]:
+    def _transaction(self) -> Generator[sqlite3.Connection, None, None]:
         """Run a write operation inside a transaction."""
 
         connection = self._connect()
@@ -473,6 +473,42 @@ class Storage:
             ScheduleStatus.CANCELLED
         )
 
+    def mark_abort_failed(
+        self,
+        schedule_id: int,
+        error: str
+    ) -> Schedule:
+        """Release a schedule whose Windows abort command failed."""
+
+        with self._transaction() as connection:
+
+            cursor = connection.execute("""
+                UPDATE schedules
+                SET status = ?,
+                    resolved_at = ?,
+                    error = ?
+                WHERE id = ?
+                  AND status = ?
+            """, (
+                ScheduleStatus.FAILED.value,
+                time.time(),
+                error,
+                schedule_id,
+                ScheduleStatus.SCHEDULED.value
+            ))
+
+            if cursor.rowcount != 1:
+                raise StorageError(
+                    "No matching active schedule was found."
+                )
+
+            row = connection.execute("""
+                SELECT * FROM schedules
+                WHERE id = ?
+            """, (schedule_id,)).fetchone()
+
+            return self._to_schedule(row)
+
     def mark_elapsed_unverified(
         self,
         schedule_id: int
@@ -638,6 +674,64 @@ class Storage:
             """, (
                 ScheduleStatus.ELAPSED_UNVERIFIED.value,
                 now,
+                *ids
+            ))
+
+            updated_rows = connection.execute(f"""
+                SELECT * FROM schedules
+                WHERE id IN ({placeholders})
+                ORDER BY created_at DESC
+            """, ids).fetchall()
+
+            return [
+                self._to_schedule(row)
+                for row in updated_rows
+            ]
+
+    def resolve_rebooted_schedules(
+        self,
+        boot_timestamp: float,
+        now: float | None = None
+    ) -> list[Schedule]:
+        """Resolve active schedules created before the current system boot."""
+
+        now = time.time() if now is None else now
+
+        if not math.isfinite(boot_timestamp) or not math.isfinite(now):
+            raise ValueError("Invalid system timestamp.")
+
+        error = (
+            "Windows restarted after this schedule was created. "
+            "Whether the scheduled operation completed could not be verified."
+        )
+
+        with self._transaction() as connection:
+
+            rows = connection.execute("""
+                SELECT id FROM schedules
+                WHERE status = ?
+                  AND created_at < ?
+            """, (
+                ScheduleStatus.SCHEDULED.value,
+                boot_timestamp
+            )).fetchall()
+
+            if not rows:
+                return []
+
+            ids = [row["id"] for row in rows]
+            placeholders = ",".join("?" for _ in ids)
+
+            connection.execute(f"""
+                UPDATE schedules
+                SET status = ?,
+                    resolved_at = ?,
+                    error = ?
+                WHERE id IN ({placeholders})
+            """, (
+                ScheduleStatus.FAILED.value,
+                now,
+                error,
                 *ids
             ))
 

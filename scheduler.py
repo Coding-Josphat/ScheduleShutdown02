@@ -5,7 +5,8 @@ from models import Action, Schedule, ScheduleStatus
 from engine import (
     ShutdownEngine,
     EngineError,
-    CommandOutcomeUnknown
+    CommandOutcomeUnknown,
+    get_system_boot_timestamp
 )
 from storage import Storage, StorageError
 
@@ -111,8 +112,23 @@ class Scheduler:
             self.engine.abort()
 
         except EngineError as exc:
+            try:
+                self.storage.mark_abort_failed(
+                    active.id,
+                    str(exc)
+                )
+
+            except StorageError as storage_exc:
+                raise SchedulerError(
+                    "Windows could not abort the operation, and "
+                    "the saved schedule could not be cleared."
+                ) from storage_exc
+
             raise SchedulerError(
-                f"Windows could not abort the operation: {exc}"
+                "Windows could not abort the operation. The saved "
+                "schedule was cleared so you can continue, but "
+                "Windows may still have a pending operation. "
+                f"Verify its status. Details: {exc}"
             ) from exc
 
         # Step 2: Update the database only after abort succeeds.
@@ -125,16 +141,33 @@ class Scheduler:
                 "database could not record the cancellation."
             ) from exc
 
-    def recover(self, now: float | None = None) -> dict:
+    def recover(
+        self,
+        now: float | None = None,
+        boot_timestamp: float | None = None
+    ) -> dict:
         """
         Run application startup recovery.
 
-        This does not establish whether a past shutdown occurred.
+        A new system boot resolves any schedule from the previous boot,
+        but does not establish whether the scheduled operation completed.
         """
 
         interrupted = (
             self.storage.recover_interrupted_submissions()
         )
+
+        active = self.storage.get_active_schedule()
+        rebooted = []
+
+        if active is not None:
+            if boot_timestamp is None:
+                boot_timestamp = get_system_boot_timestamp()
+
+            rebooted = self.storage.resolve_rebooted_schedules(
+                boot_timestamp,
+                now=now
+            )
 
         expired = self.storage.resolve_expired_schedules(
             now=now
@@ -144,6 +177,7 @@ class Scheduler:
 
         return {
             "interrupted_count": interrupted,
+            "rebooted_schedules": rebooted,
             "expired_schedules": expired,
             "unresolved_schedule": unresolved
         }

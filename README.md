@@ -19,6 +19,8 @@ The application is built with Python's standard-library `tkinter` GUI toolkit an
 
 > **Important:** Windows timed shutdown/restart commands can force-close running applications. Save your work before scheduling an operation. Closing Schedule Shutdown does not cancel a command already submitted to Windows.
 
+After Windows starts again, the application checks whether the system booted after a schedule was created. If so, it clears the stale countdown and records the outcome as unverified. This detects a restart, but cannot prove that the scheduled operation caused it or completed successfully.
+
 ## Requirements
 
 - Windows 10 or Windows 11.
