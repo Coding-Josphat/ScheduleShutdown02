@@ -3,9 +3,9 @@
 ; Non-commercial use only.
 
 #define MyAppName "ShutdownScheduler"
-#define MyAppVersion "2.0"
+#define MyAppVersion "2.0.2"
 #define MyAppPublisher "Coding Josphat Inc."
-#define MyAppURL "https://www.linkedin.com/in/josphat-wahiu-dev"
+#define MyAppURL "https://github.com/Coding-Josphat"
 #define MyAppExeName "ShutdownScheduler.exe"
 #define DoubleAmp(Value) StringChange(Value, "&", "&&")
 #define EscapeConstArgument(Value) StringChange(StringChange(StringChange(Value, "%", "%25"), ",", "%2c"), "}", "%7d")
@@ -13,7 +13,7 @@
 [Setup]
 ; NOTE: The value of AppId uniquely identifies this application. Do not use the same AppId value in installers for other applications.
 ; (To generate a new GUID, click Tools | Generate GUID inside the IDE.)
-AppId={{2742B15A-550C-470C-BB8E-13F769954616}
+AppId={{AD9750E3-E4CB-4846-A3A7-4BFE50BE4D3C}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 ;AppVerName={cm:NameAndVersion,{#EscapeConstArgument(MyAppName)},{#EscapeConstArgument(MyAppVersion)}}
@@ -31,12 +31,12 @@ ArchitecturesInstallIn64BitMode=x64compatible
 ; Uncomment the following line to use a 64-bit installer.
 ;SetupArchitecture=x64
 DisableProgramGroupPage=yes
-LicenseFile=D:\JOSPHAT'S\Projects\Python-Projects\ScheduleShutdown02\dist\ShutdownScheduler\_internal\LICENSE.txt
+LicenseFile=D:\JOSPHAT'S\Projects\Python-Projects\ScheduleShutdown02\inno-setup\LICENSE.txt
 ; Uncomment the following line to run in non administrative install mode (install for current user only).
 ;PrivilegesRequired=lowest
-OutputDir=D:\JOSPHAT'S\Projects\Python-Projects\ScheduleShutdown02\setup
-OutputBaseFilename=setup-shutdownscheduler
-SetupIconFile=D:\JOSPHAT'S\Projects\Python-Projects\ScheduleShutdown02\setup\app.ico
+OutputDir=D:\JOSPHAT'S\Projects\Python-Projects\ScheduleShutdown02\inno-setup
+OutputBaseFilename=setup-shutdownscheduler-2v02
+SetupIconFile=D:\JOSPHAT'S\Projects\Python-Projects\ScheduleShutdown02\assets\app.ico
 SolidCompression=yes
 WizardStyle=modern dynamic
 
